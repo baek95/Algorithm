@@ -1,10 +1,12 @@
 import os
 from flask import Flask, request, jsonify
 from flask_cors import CORS
+from auth import auth_bp
 
 app = Flask(__name__)
 # 구글 앱스 스크립트(GAS) 웹 앱에서 전송하는 CORS 요청 허용
 CORS(app)
+app.register_blueprint(auth_bp)
 
 @app.route('/linear_search', methods=['POST'])
 def linear_search():
