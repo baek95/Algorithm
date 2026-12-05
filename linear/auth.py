@@ -8,10 +8,11 @@ Supabase 로그인 토큰 검증 모듈 (Flask Blueprint)
 - secret / service_role 키는 사용하지 않음
 """
 import os
+from functools import wraps
 
 import jwt
 import requests
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 from jwt import PyJWKClient
 
 auth_bp = Blueprint('auth', __name__)
@@ -76,6 +77,36 @@ def verify_token(token):
             raise AuthError(f'토큰 검증 실패: {e}')
 
     return _verify_with_auth_server(token), 'auth_server'
+
+
+def login_required(view_func):
+    """
+    로그인한 사용자만 접근 가능하게 만드는 데코레이터
+    사용법: @app.route(...) 바로 아래에 @login_required 를 붙인다
+    검증에 성공하면 g.user 에 사용자 정보(id, email)를 넣어준다
+    """
+    @wraps(view_func)
+    def wrapper(*args, **kwargs):
+        if not SUPABASE_URL or not SUPABASE_PUBLISHABLE_KEY:
+            return jsonify({
+                'status': 'error',
+                'message': '서버 환경변수(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)가 설정되지 않았습니다.'
+            }), 500
+
+        auth_header = request.headers.get('Authorization', '')
+        if not auth_header.startswith('Bearer '):
+            return jsonify({'status': 'error', 'message': '로그인이 필요합니다. (토큰 없음)'}), 401
+
+        try:
+            user, _ = verify_token(auth_header[len('Bearer '):].strip())
+        except AuthError as e:
+            return jsonify({'status': 'error', 'message': str(e)}), 401
+        except requests.RequestException as e:
+            return jsonify({'status': 'error', 'message': f'Supabase 연결 오류: {e}'}), 502
+
+        g.user = user
+        return view_func(*args, **kwargs)
+    return wrapper
 
 
 @auth_bp.route('/auth/me', methods=['GET'])
